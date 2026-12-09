@@ -243,6 +243,9 @@ function addAccount(num, account) {
     if (mail) {
       for (var i = 1; i <= mail.length; i++) {
         var account = mail[i - 1];
+        if ("generic" in account && account.generic) {
+          account.user = getenv("USER");
+        }
 
         var userInfo = new Object();  // This will hold LDAP results
  
@@ -252,7 +255,7 @@ function addAccount(num, account) {
         var ldapFilter = "uid=" + account.user; 
          
         // LDAP attributes to retrieve from the server
-        var ldapAttrs = new Array( "cn", "email", "uid" );
+        var ldapAttrs = new Array( "cn", "mail", "uid" );
          
         // Define how to process LDAP results before we make the call
         function processLDAPValues(queryResults) {
@@ -272,8 +275,8 @@ function addAccount(num, account) {
         if ("cn" in userInfo) {
           account.name = userInfo.cn;
         }
-        if ("email" in userInfo) {
-          account.email = userInfo.email;
+        if ("mail" in userInfo) {
+          account.email = userInfo.mail;
         }
 
         addAccount(i, mail[i - 1]);
