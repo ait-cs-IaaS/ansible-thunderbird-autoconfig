@@ -86,3 +86,4 @@
     backup: true
     regexp: ^.+exec \$MOZ_LIBDIR/\$EXE.*$
     replace: '    exec $MOZ_LIBDIR/$EXE --no-remote -P "vnc$(echo "$DISPLAY" | tr -d :)" "$@"'
+  when: thunderbird_vnc_patch

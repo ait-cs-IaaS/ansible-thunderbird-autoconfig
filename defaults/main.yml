@@ -13,6 +13,7 @@ thunderbird_certs_strings: >-
   {%- endfor -%}
   {{ ns.certs }}
 
+thunderbird_vnc_patch: true
 thunderbird_profile_names:
   - vnc0
   - vnc1
