@@ -231,7 +231,8 @@ function addAccount(num, account) {
       retrievAuth : 3,
       smtpPort : 587,
       smtpSock : 2,
-      smtpAuth : 3
+      smtpAuth : 3,
+      ldapLookup: true
   }
 
   const mail = mailaccounts_list.map(item => Object.assign({}, defaults, item));
@@ -247,36 +248,38 @@ function addAccount(num, account) {
           account.user = getenv("USER");
         }
 
-        var userInfo = new Object();  // This will hold LDAP results
+        if (account.ldapLookup) {
+          var userInfo = new Object();  // This will hold LDAP results
  
-        var ldapHost = "{{ thunderbird_ldap_host }}";
-        var ldapBase = "{{ thunderbird_ldap_base }}";
-         
-        var ldapFilter = "uid=" + account.user; 
-         
-        // LDAP attributes to retrieve from the server
-        var ldapAttrs = new Array( "cn", "mail", "uid" );
-         
-        // Define how to process LDAP results before we make the call
-        function processLDAPValues(queryResults) {
-          if (queryResults) {  // Build the userInfo object for later use
-            for (var attr in ldapAttrs) {
-              userInfo[ldapAttrs[attr]] = getLDAPValue(queryResults, ldapAttrs[attr]);
+          var ldapHost = "{{ thunderbird_ldap_host }}";
+          var ldapBase = "{{ thunderbird_ldap_base }}";
+           
+          var ldapFilter = "uid=" + account.user; 
+           
+          // LDAP attributes to retrieve from the server
+          var ldapAttrs = new Array( "cn", "mail", "uid" );
+           
+          // Define how to process LDAP results before we make the call
+          function processLDAPValues(queryResults) {
+            if (queryResults) {  // Build the userInfo object for later use
+              for (var attr in ldapAttrs) {
+                userInfo[ldapAttrs[attr]] = getLDAPValue(queryResults, ldapAttrs[attr]);
+              }
+            }
+            else {
+              throw(`No LDAP results for account ${account.user} (host: ${ldapHost}, base: ${ldapBase}), filter: ${ldapFilter}, account: ${account}`);
             }
           }
-          else {
-            throw( "No LDAP results" );
+           
+          // Call upon LDAP for the values in ldapAttrs array
+          // Uses the previous processLDAPValues()
+          getLDAPAttributes( ldapHost, ldapBase, ldapFilter, ldapAttrs.join(",") );
+          if ("cn" in userInfo) {
+            account.name = userInfo.cn;
           }
-        }
-         
-        // Call upon LDAP for the values in ldapAttrs array
-        // Uses the previous processLDAPValues()
-        getLDAPAttributes( ldapHost, ldapBase, ldapFilter, ldapAttrs.join(",") );
-        if ("cn" in userInfo) {
-          account.name = userInfo.cn;
-        }
-        if ("mail" in userInfo) {
-          account.email = userInfo.mail;
+          if ("mail" in userInfo) {
+            account.email = userInfo.mail;
+          }
         }
 
         addAccount(i, mail[i - 1]);
