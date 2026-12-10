@@ -343,7 +343,14 @@ function addLdapAddressBooks() {
   const ldapAddrBooks = JSON.parse('{{ thunderbird_ldap_addressbooks | default('{}') | tojson }}')
   for (const [uid, addrBook] of Object.entries(ldapAddrBooks)) {
     const addrBook = ldapAddrBooks[uid];
-    const dirPrefId = abManager.newAddressBook(addrBook.name, addrBook.uri, Ci.nsIAbManager.LDAP_DIRECTORY_TYPE, uid)
+    const type = Ci.nsIAbManager.LDAP_DIRECTORY_TYPE;
+
+    // Reuse the book if this script runs again.
+    const existing = abManager.directories.find(
+      book => book.dirType === type && book.dirName === addrBook.name
+    );
+
+    const dirPrefId = existing?.dirPrefId ?? abManager.newAddressBook(addrBook.name, addrBook.uri, type, uid);
     const ldapBook = abManager.getDirectoryFromId(dirPrefId).QueryInterface(Ci.nsIAbLDAPDirectory);
     if ("bind_dn" in addrBook) {
       ldapBook.authDn = addrBook.bindDn;
