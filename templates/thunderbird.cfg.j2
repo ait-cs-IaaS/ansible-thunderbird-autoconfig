@@ -138,10 +138,10 @@ function addAccount(num, account) {
   }
   pref('mail.server.server' + num + '.userName', account.user);
   pref('mail.server.server' + num + '.hostname', account.retrievServer);
-  pref('mail.server.server' + num + '.type', 'imap');
-  pref('mail.server.server' + num + '.port', 143);
-  pref('mail.server.server' + num + '.socketType', 2);
-  pref('mail.server.server' + num + '.authMethod', 3);
+  pref('mail.server.server' + num + '.type', account.mode);
+  pref('mail.server.server' + num + '.port', account.retrievPort);
+  pref('mail.server.server' + num + '.socketType', account.retrievSock);
+  pref('mail.server.server' + num + '.authMethod', account.retrievAuth);
   pref("mail.server.server" + num + ".check_time", 1);
   pref("mail.server.server" + num + ".force_select", "no-auto");
   pref("mail.server.server" + num + ".login_at_startup", true);
@@ -150,7 +150,12 @@ function addAccount(num, account) {
   pref("mail.server.server" + num + ".moveTargetMode", 1);
 
   // Define the identity
-  pref('mail.identity.id' + num + '.fullName', account.user);
+  if (account.name) {
+    pref('mail.identity.id' + num + '.fullName', account.name);
+  } else {
+    pref('mail.identity.id' + num + '.fullName', account.user);
+  }
+
   pref('mail.identity.id' + num + '.useremail', account.email);
   pref('mail.identity.id' + num + '.smtpServer', 'smtp' + num);
   pref('mail.identity.id' + num + '.doBcc', false);
@@ -167,8 +172,9 @@ function addAccount(num, account) {
   pref('mail.smtpserver.smtp' + num + '.username', account.user);
   pref('mail.smtpserver.smtp' + num + '.hostname', account.smtpServer);
   pref('mail.smtpserver.smtp' + num + '.description', account.email + ' SMTP');
-  pref('mail.smtpserver.smtp' + num + '.port', 587);
-  pref('mail.smtpserver.smtp' + num + '.authMethod', 3);
+  pref('mail.smtpserver.smtp' + num + '.port', account.smtpPort);
+  pref('mail.smtpserver.smtp' + num + '.socketType', account.smtpSock);
+  pref('mail.smtpserver.smtp' + num + '.authMethod', account.smtpAuth);
   pref('mail.smtpserver.smtp' + num + '.useSecAuth', true);
   pref('mail.smtpserver.smtp' + num + '.try_ssl', 2);
 
@@ -220,12 +226,13 @@ function addAccount(num, account) {
   const defaults = {
       cert_pw : null,
       mode : "imap",
-      retrievPort : "143",
-      retrievSock : "2",
-      retrievAuth : "3",
-      smtpPort : "587",
-      smtpSock : "2",
-      smtpAuth : "3"
+      retrievPort : 143,
+      retrievSock : 2,
+      retrievAuth : 3,
+      smtpPort : 587,
+      smtpSock : 2,
+      smtpAuth : 3,
+      ldapLookup: true
   }
 
   const mail = mailaccounts_list.map(item => Object.assign({}, defaults, item));
@@ -236,6 +243,45 @@ function addAccount(num, account) {
   
     if (mail) {
       for (var i = 1; i <= mail.length; i++) {
+        var account = mail[i - 1];
+        if ("generic" in account && account.generic) {
+          account.user = getenv("USER");
+        }
+
+        if (account.ldapLookup) {
+          var userInfo = new Object();  // This will hold LDAP results
+ 
+          var ldapHost = "{{ thunderbird_ldap_host }}";
+          var ldapBase = "{{ thunderbird_ldap_base }}";
+           
+          var ldapFilter = "uid=" + account.user; 
+           
+          // LDAP attributes to retrieve from the server
+          var ldapAttrs = new Array( "cn", "mail", "uid" );
+           
+          // Define how to process LDAP results before we make the call
+          function processLDAPValues(queryResults) {
+            if (queryResults) {  // Build the userInfo object for later use
+              for (var attr in ldapAttrs) {
+                userInfo[ldapAttrs[attr]] = getLDAPValue(queryResults, ldapAttrs[attr]);
+              }
+            }
+            else {
+              throw(`No LDAP results for account ${account.user} (host: ${ldapHost}, base: ${ldapBase}), filter: ${ldapFilter}, account: ${account}`);
+            }
+          }
+           
+          // Call upon LDAP for the values in ldapAttrs array
+          // Uses the previous processLDAPValues()
+          getLDAPAttributes( ldapHost, ldapBase, ldapFilter, ldapAttrs.join(",") );
+          if ("cn" in userInfo) {
+            account.name = userInfo.cn;
+          }
+          if ("mail" in userInfo) {
+            account.email = userInfo.mail;
+          }
+        }
+
         addAccount(i, mail[i - 1]);
         accounts.push('account' + i);
         smtpservers.push('smtp' + i);
@@ -290,6 +336,46 @@ function addContacts(contacts) {
   var contacts = JSON.parse('{{ thunderbird_contacts | tojson }}');
   addContacts(contacts);
 {% endif %}
+
+function addLdapAddressBooks() {
+  var abManager = Components.classes["@mozilla.org/abmanager;1"].getService(Components.interfaces.nsIAbManager);
+  
+  const ldapAddrBooks = JSON.parse('{{ thunderbird_ldap_addressbooks | default('{}') | tojson }}')
+  for (const [uid, addrBook] of Object.entries(ldapAddrBooks)) {
+    const addrBook = ldapAddrBooks[uid];
+    const type = Ci.nsIAbManager.LDAP_DIRECTORY_TYPE;
+
+    // Reuse the book if this script runs again.
+    const existing = abManager.directories.find(
+      book => book.dirType === type && book.dirName === addrBook.name
+    );
+
+    const dirPrefId = existing?.dirPrefId ?? abManager.newAddressBook(addrBook.name, addrBook.uri, type, uid);
+    const ldapBook = abManager.getDirectoryFromId(dirPrefId).QueryInterface(Ci.nsIAbLDAPDirectory);
+    if ("bind_dn" in addrBook) {
+      ldapBook.authDn = addrBook.bindDn;
+    }
+  
+    if ("max_hits" in addrBook) {
+      ldapBook.maxHits = addrBook.max_hits;
+    }
+  
+    if ("autocomplete" in addrBook && addrBook.autocomplete) {
+      // Enable this directory for recipient autocomplete across the profile.
+      Services.prefs.setStringPref("ldap_2.autoComplete.directoryServer", dirPrefId);
+      Services.prefs.setBoolPref("ldap_2.autoComplete.useDirectory", true);
+    }
+  }
+}
+
+try {
+  addLdapAddressBooks();
+} catch (error) {
+  displayError(
+    "LDAP address book",
+    `${String(error)}\n\n${error.stack ?? ""}`
+  );
+}
 
 pref('ait.startup.done', true);
 
