@@ -337,6 +337,39 @@ function addContacts(contacts) {
   addContacts(contacts);
 {% endif %}
 
+function addLdapAddressBooks() {
+  var abManager = Components.classes["@mozilla.org/abmanager;1"].getService(Components.interfaces.nsIAbManager);
+  
+  const ldapAddrBooks = JSON.parse('{{ thunderbird_ldap_addressbooks | default('{}') | tojson }}')
+  for (const [uid, addrBook] of Object.entries(ldapAddrBooks)) {
+    const addrBook = ldapAddrBooks[uid];
+    const dirPrefId = abManager.newAddressBook(addrBook.name, addrBook.uri, Ci.nsIAbManager.LDAP_DIRECTORY_TYPE, uid)
+    const ldapBook = abManager.getDirectoryFromId(dirPrefId).QueryInterface(Ci.nsIAbLDAPDirectory);
+    if ("bind_dn" in addrBook) {
+      ldapBook.authDn = addrBook.bindDn;
+    }
+  
+    if ("max_hits" in addrBook) {
+      ldapBook.maxHits = addrBook.max_hits;
+    }
+  
+    if ("autocomplete" in addrBook && addrBook.autocomplete) {
+      // Enable this directory for recipient autocomplete across the profile.
+      Services.prefs.setStringPref("ldap_2.autoComplete.directoryServer", dirPrefId);
+      Services.prefs.setBoolPref("ldap_2.autoComplete.useDirectory", true);
+    }
+  }
+}
+
+try {
+  addLdapAddressBooks();
+} catch (error) {
+  displayError(
+    "LDAP address book",
+    `${String(error)}\n\n${error.stack ?? ""}`
+  );
+}
+
 pref('ait.startup.done', true);
 
 // TODO: Add SMIME support
